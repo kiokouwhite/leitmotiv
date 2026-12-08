@@ -135,6 +135,7 @@ let matchState = {
   event: 'TOURNAMENT',
   stage: 'Grand Final',
   currentStage: '',
+  currentStageImage: '',
   centerLogo: '',
   swapped: false,
   overlayStyle: 'full',
@@ -344,6 +345,45 @@ function generateVetoSequence(pattern, firstBanner) {
   }
   seq.push({ action: 'decider', player: 0, mapId: null });
   return seq;
+}
+
+// ── Fusion défensive des états ─────────────────────────────────
+// Un corps malformé (player1: null, stages: "x", tableau à la place d'un objet…)
+// ne doit jamais casser l'état partagé : sinon toutes les routes de score/veto
+// répondent 500 jusqu'au redémarrage du serveur.
+const _isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function mergeMatchState(data) {
+  if (!_isObj(data)) return matchState;
+  const next = { ...matchState, ...data };
+  for (const k of ['player1', 'player2']) {
+    if (!_isObj(next[k])) next[k] = matchState[k];
+  }
+  return next;
+}
+function mergeRulesetState(data) {
+  if (!_isObj(data)) return rulesetState;
+  const next = { ...rulesetState, ...data };
+  if (!Array.isArray(next.stages)) next.stages = rulesetState.stages;
+  next.stages = next.stages.filter(_isObj);
+  return next;
+}
+
+function mergeVetoState(data) {
+  if (!_isObj(data)) return vetoState;
+  const next = { ...vetoState, ...data };
+  for (const k of ['stages', 'sequence', 'playedStageIds']) {
+    if (!Array.isArray(next[k])) next[k] = vetoState[k];
+  }
+  next.stages = next.stages.filter(_isObj);
+  next.sequence = next.sequence.filter(_isObj);
+  return next;
+}
+function mergeCastersState(data) {
+  if (!_isObj(data)) return castersState;
+  const next = { ...castersState, ...data };
+  if (!Array.isArray(next.casters)) next.casters = castersState.casters;
+  next.casters = next.casters.map(c => (_isObj(c) ? c : { name: '', twitter: '', twitch: '', youtube: '' }));
+  return next;
 }
 
 function makeVetoState(gameNumber = 1, playedStageIds = [], visible = true) {
@@ -1719,7 +1759,7 @@ app.post('/api/player-stats', (req, res) => {
 
 app.get('/api/state', (req, res) => res.json(matchState));
 app.post('/api/state', (req, res) => {
-  matchState = { ...matchState, ...req.body };
+  matchState = mergeMatchState(req.body);
   io.emit('stateUpdate', matchState);
   res.json(matchState);
 });
@@ -1832,7 +1872,7 @@ app.delete('/api/texture/upload', (req, res) => {
 
 app.get('/api/veto', (req, res) => res.json(vetoState));
 app.post('/api/veto', (req, res) => {
-  vetoState = { ...vetoState, ...req.body };
+  vetoState = mergeVetoState(req.body);
   io.emit('vetoUpdate', vetoState);
   res.json(vetoState);
 });
@@ -1844,6 +1884,7 @@ app.post('/api/veto/reset', (req, res) => {
 
 app.get('/api/characters', (req, res) => res.json(characterList));
 app.post('/api/characters', (req, res) => {
+  if (!Array.isArray(req.body)) return res.status(400).json({ error: 'liste attendue' });
   characterList = req.body;
   io.emit('characterUpdate', characterList);
   res.json(characterList);
@@ -1851,7 +1892,7 @@ app.post('/api/characters', (req, res) => {
 
 app.get('/api/ruleset', (req, res) => res.json(rulesetState));
 app.post('/api/ruleset', (req, res) => {
-  rulesetState = { ...rulesetState, ...req.body };
+  rulesetState = mergeRulesetState(req.body);
   vetoState = makeVetoState();
   io.emit('rulesetUpdate', rulesetState);
   io.emit('vetoUpdate', vetoState);
@@ -1880,6 +1921,18 @@ app.delete('/api/rulesets/saved/:name', (req, res) => {
 
 
 io.on('connection', (socket) => {
+  // Un message malformé (null, mauvais type…) ne doit jamais faire tomber le serveur :
+  // une exception dans un handler Socket.IO est non rattrapée et tue le process,
+  // donc tous les overlays en plein stream. On isole chaque handler.
+  const _rawOn = socket.on.bind(socket);
+  socket.on = (event, handler) => _rawOn(event, (...args) => {
+    try {
+      const r = handler(...args);
+      if (r && typeof r.catch === 'function') r.catch(e => console.error(`[socket:${event}]`, e.message));
+    } catch (e) {
+      console.error(`[socket:${event}]`, e.message);
+    }
+  });
   socket.emit('stateUpdate', matchState);
   socket.emit('vetoUpdate', vetoState);
   socket.emit('rulesetUpdate', rulesetState);
@@ -1904,33 +1957,34 @@ io.on('connection', (socket) => {
   }));
 
   socket.on('updateState', ((data) => {
-    matchState = { ...matchState, ...data };
+    matchState = mergeMatchState(data);
     io.emit('stateUpdate', matchState);
   }));
 
   socket.on('updateVeto', ((data) => {
-    vetoState = { ...vetoState, ...data };
+    vetoState = mergeVetoState(data);
     io.emit('vetoUpdate', vetoState);
   }));
 
   socket.on('updateRuleset', ((data) => {
-    rulesetState = { ...rulesetState, ...data };
+    rulesetState = mergeRulesetState(data);
     vetoState = makeVetoState();
     io.emit('rulesetUpdate', rulesetState);
     io.emit('vetoUpdate', vetoState);
   }));
 
   socket.on('updateCharacters', ((data) => {
+    if (!Array.isArray(data)) return;
     characterList = data;
     io.emit('characterUpdate', characterList);
   }));
 
   socket.on('updateCasters', ((data) => {
-    castersState = { ...castersState, ...data };
+    castersState = mergeCastersState(data);
     io.emit('castersUpdate', castersState);
   }));
 
-  socket.on('vetoAction', (({ stageId }) => {
+  socket.on('vetoAction', (({ stageId } = {}) => {
     const step = vetoState.sequence[vetoState.currentStep];
     if (!step || step.action === 'decider') return;
     const stage = vetoState.stages.find(s => s.id === stageId);
@@ -1949,6 +2003,7 @@ io.on('connection', (socket) => {
         vetoState.currentStep++;
         vetoState.done = true;
         matchState.currentStage = remaining.name;
+        matchState.currentStageImage = remaining.image || '';
         io.emit('stateUpdate', matchState);
       }
     }
@@ -1968,6 +2023,12 @@ io.on('connection', (socket) => {
 // ─── start.gg API ─────────────────────────────────────────────────────────────
 
 const CONFIG_FILE = path.join(__dirname, 'config.json');
+
+// Icône de stock d'un perso de characterList. Les fichiers sont nommés d'après
+// le NOM (« chara_2_Donkey Kong_00.png »), pas l'id interne (« donkey_kong »).
+function stockIconFor(charEntry) {
+  return charEntry ? `/Stock Icons/chara_2_${charEntry.name.replace(/\s*\/\s*/g, '-')}_00.png` : '';
+}
 
 function getConfig() {
   try {
@@ -2621,7 +2682,7 @@ app.get('/api/startgg/event/:id/player-stats/:entrantId', async (req, res) => {
         return {
           charId: parseInt(charId),
           name:  charEntry?.name || `Perso #${charId}`,
-          image: internalId ? `/Stock Icons/chara_2_${internalId}_00.png` : '',
+          image: stockIconFor(charEntry),
           games,
         };
       });
@@ -2787,7 +2848,7 @@ app.get('/api/startgg/event/:id/h2h/:e1/:e2', async (req, res) => {
         .map(([charId]) => {
           const internalId = sggCharIdToInternalId(parseInt(charId));
           const charEntry  = internalId ? characterList.find(c => c.id === internalId) : null;
-          return { name: charEntry?.name || `#${charId}`, image: internalId ? `/Stock Icons/chara_2_${internalId}_00.png` : '' };
+          return { name: charEntry?.name || `#${charId}`, image: stockIconFor(charEntry) };
         });
       return { wins, losses, winRate, topChars };
     }
@@ -2850,7 +2911,7 @@ app.get('/api/startgg/event/:id/h2h/:e1/:e2', async (req, res) => {
       return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([charId]) => {
         const internalId = sggCharIdToInternalId(parseInt(charId));
         const charEntry  = internalId ? characterList.find(c => c.id === internalId) : null;
-        return { name: charEntry?.name || `#${charId}`, image: internalId ? `/Stock Icons/chara_2_${internalId}_00.png` : '' };
+        return { name: charEntry?.name || `#${charId}`, image: stockIconFor(charEntry) };
       });
     }
 

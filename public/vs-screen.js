@@ -141,7 +141,8 @@ function renderSocials(el, socials) {
     if (!handle) return;
     const item = document.createElement('span');
     item.className = 'vs-social-item' + (meta ? ' ' + meta.cls : '');
-    item.innerHTML = `<span class="vs-social-icon">${meta ? meta.icon : '•'}</span>${meta ? meta.label(handle) : handle}`;
+    item.innerHTML = `<span class="vs-social-icon">${meta ? meta.icon : '•'}</span>`;
+    item.appendChild(document.createTextNode(meta ? meta.label(handle) : handle));   // texte brut, jamais interprété comme HTML
     el.appendChild(item);
   });
 }
@@ -237,13 +238,17 @@ function waitForImgs() {
 }
 
 // ── Stage background ─────────────────────────────────────────
-function setStageBackground(stageName) {
-  if (!stageName) { vsBg.style.backgroundImage = ''; return; }
-  const encoded = encodeURIComponent(stageName);
+// `src` = chemin de l'image du stage (« /maps/SSBU-Battlefield.png »), fourni par
+// le serveur dans currentStageImage. Le nom affiché seul ne suffit pas : les
+// fichiers s'appellent SSBU-<Nom>.<ext>, pas <Nom>.
+function setStageBackground(src) {
+  if (!src) { vsBg.style.backgroundImage = ''; return; }
   const img = new Image();
-  img.onload = () => { vsBg.style.backgroundImage = `url('/maps/${encoded}')` || `url('/maps/${stageName}')`; };
+  // encodeURI laisse passer ' ( ) qui cassent url('…') (« Dracula's Castle »).
+  const safe = encodeURI(src).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29');
+  img.onload = () => { vsBg.style.backgroundImage = `url('${safe}')`; };
   img.onerror = () => { vsBg.style.backgroundImage = ''; };
-  img.src = `/maps/${stageName}`;
+  img.src = src;
 }
 
 // ── Animations entrée / sortie ───────────────────────────────
@@ -362,8 +367,8 @@ function update(s) {
   $('vs-dot').style.display = (s.stage && s.currentStage) ? 'inline' : 'none';
 
   // Stage background
-  if (!prevState || prevState.currentStage !== s.currentStage) {
-    setStageBackground(s.currentStage);
+  if (!prevState || prevState.currentStageImage !== s.currentStageImage) {
+    setStageBackground(s.currentStageImage);
   }
 
   // Thème overlay → accent color

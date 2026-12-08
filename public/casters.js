@@ -77,7 +77,8 @@ function renderCasters(s) {
       if (!handle) return;
       const row = document.createElement('div');
       row.className = `caster-social ${cls}`;
-      row.innerHTML = `<span class="social-icon">${icon}</span><span class="social-handle">${handle}</span>`;
+      row.innerHTML = `<span class="social-icon">${icon}</span><span class="social-handle"></span>`;
+      row.querySelector('.social-handle').textContent = handle;   // texte brut : un pseudo contenant < ou & ne doit pas être interprété
       if (socialSize)  row.style.fontSize = socialSize + 'px';
       if (socialColor) row.style.color = socialColor;
       socialsEl.appendChild(row);

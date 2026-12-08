@@ -1288,6 +1288,14 @@ function update(s) {
     sb.style.setProperty('--tp-event-y', (ev.y ?? 0) + 'px');
   }
 
+  // Les pseudos, scores et portraits viennent d'être rendus : on refait la
+  // mesure d'aplatissement et le centrage MAINTENANT. L'appel plus haut tourne
+  // avant renderPlayerName(), donc sur l'ancien texte — l'aplatissement avait
+  // un état de retard (nouveau pseudo long coupé, pseudo court resté écrasé),
+  // et le ResizeObserver ne rattrapait rien quand la largeur de carte est figée.
+  applyTextOverflow(s);
+  applySbCenterShift(s, _sbAnch);
+
   currentState = JSON.parse(JSON.stringify(s));
 }
 

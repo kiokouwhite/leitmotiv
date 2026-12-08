@@ -65,7 +65,8 @@ function renderStages(v) {
     const bg = document.createElement('div');
     bg.className = 'stage-card-bg';
     if (stage.image) {
-      bg.style.backgroundImage = `url('${stage.image}')`;
+      // Guillemets doubles : certains fichiers ont une apostrophe (« Yggdrasil's Altar »).
+      bg.style.backgroundImage = `url("${String(stage.image).replace(/"/g, '%22')}")`;
     } else {
       const colors = { starter: '#1a3a2a', counterpick: '#1a2a3a' };
       bg.style.background = colors[stage.type] || '#1E1E2A';

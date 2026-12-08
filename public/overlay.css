@@ -357,12 +357,20 @@ body.sb-mirror .players-container { flex-direction: row-reverse; }
    en largeur 100%. */
 body.sb-score-above .players-container {
   flex-wrap: wrap;
+  /* Sinon la largeur disponible (moitié d'écran, barre centrée) fait passer la
+     2e carte à la ligne dès que les pseudos sont longs. */
+  width: max-content;
 }
 body.sb-score-above .players-container > .score-center {
   order: -1;
-  flex: 0 0 100%;
-  width: 100%;
-  min-width: 0;
+  /* width:0 + min-width:100% : la bande occupe toute la ligne SANS compter dans
+     la largeur intrinsèque du conteneur (un min-width en % vaut 0 pendant ce
+     calcul). Avec flex-basis:100%, le conteneur était dimensionné comme si le
+     score tenait sur la même ligne que les cartes : il restait plus large
+     qu'elles, et elles se tassaient à gauche avec un vide à droite. */
+  flex: 0 0 auto;
+  width: 0;
+  min-width: 100%;
   border-left: none;
   border-right: none;
   border-bottom: 1px solid var(--smash-border);
@@ -4497,8 +4505,11 @@ body.sb-overflow-ellipsis .player-info { min-width: 0; }
 body.sb-overflow-squash .player-name,
 body.sb-overflow-ellipsis .player-name { min-width: 0; }
 
-body.sb-overflow-squash .player-left  .player-name { transform-origin: left center; }
-body.sb-overflow-squash .player-right .player-name { transform-origin: right center; }
+/* Origine à GAUCHE des deux côtés : une ligne nowrap trop longue déborde
+   toujours vers la droite (sens d'écriture), même en text-align:right. Avec
+   une origine à droite, le nom du J2 restait décalé et passait sous son
+   portrait après le scaleX. */
+body.sb-overflow-squash .player-name { transform-origin: left center; }
 
 /* .player-name est déjà en white-space:nowrap, requis par text-overflow. */
 body.sb-overflow-ellipsis .player-name { overflow: hidden; text-overflow: ellipsis; }

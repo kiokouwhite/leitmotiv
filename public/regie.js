@@ -148,7 +148,8 @@ function buildCharGrids(chars) {
       btn.className = 'char-btn';
       btn.dataset.id = c.id;
       const img = document.createElement('img');
-      img.src = `/Stock Icons/chara_2_${c.id.replace(/\s*\/\s*/g, '-')}_00.png`;
+      // Les fichiers sont nommés d'après le NOM du perso (« Donkey Kong »), pas son id.
+      img.src = `/Stock Icons/chara_2_${c.name.replace(/\s*\/\s*/g, '-')}_00.png`;
       img.alt = c.name;
       img.onerror = () => { img.style.display = 'none'; btn.textContent = c.name[0]; };
       btn.appendChild(img);

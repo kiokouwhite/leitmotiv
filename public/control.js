@@ -210,6 +210,10 @@ function syncFromState(s) {
   if (_sbBdStyle) _sbBdStyle.value = s.sbBorderStyle || 'solid';
   const _sbBdPos = document.getElementById('sb-border-position');
   if (_sbBdPos) _sbBdPos.value = s.sbBorderPosition || 'inside';
+  // Forme des cartes : sans cette resynchro le select retombait sur « Rectangle »
+  // à chaque rechargement, et l'emit suivant écrasait la forme choisie.
+  const _pcShape = document.getElementById('player-card-shape');
+  if (_pcShape) _pcShape.value = s.playerCardShape || 'rectangle';
   const _sbBdOn = s.sbBorderOn !== false ? 'on' : 'off';
   document.querySelectorAll('.sb-border-on-btn').forEach(b => b.classList.toggle('active', b.dataset.border === _sbBdOn));
   // Ombre portée scoreboard — toggle + select + 4 sliders (opacity/dist/spread/angle).
@@ -506,6 +510,17 @@ function syncFromState(s) {
   const txSize = document.getElementById('texture-size');
   if (txSize)  txSize.value  = s.overlayTextureSize  || 'repeat';
   updateTexturePreview(s.overlayTexture || null);
+  // Les champs texture n'existent que dans le panneau de config du thème (tc-*)
+  // et buildStateFromForm() les lit même panneau fermé : il faut donc les
+  // synchroniser TOUJOURS, sinon le premier emit après un rechargement renvoie
+  // leurs valeurs HTML par défaut et écrase opacité / fusion / taille.
+  {
+    const setTc = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setTc('tc-texture-opacity-range', txOp);
+    setTc('tc-texture-opacity-num',   txOp);
+    setTc('tc-texture-blend', s.overlayTextureBlend || 'normal');
+    setTc('tc-texture-size',  s.overlayTextureSize  || 'repeat');
+  }
   // Sync theme config panel if open
   const tcPanel = document.getElementById('theme-config-panel');
   if (tcPanel && tcPanel.style.display !== 'none') {
@@ -1555,7 +1570,8 @@ function renderVetoStages(s) {
     const bg = document.createElement('div');
     bg.className = 'stage-card-bg';
     if (stage.image) {
-      bg.style.backgroundImage = `url('${stage.image}')`;
+      // Guillemets doubles : certains fichiers ont une apostrophe (« Yggdrasil's Altar »).
+      bg.style.backgroundImage = `url("${String(stage.image).replace(/"/g, '%22')}")`;
     } else {
       bg.style.background = stage.type === 'starter' ? '#1a3a2a' : '#1a2a3a';
     }
@@ -3541,6 +3557,9 @@ const SCOREBOARD_DEFAULTS = {
   sbShadowDistance: 4, sbShadowSpread: 0, sbShadowAngle: 270,
   characterSize: 100, nameFontSize: 24, tagFontSize: 16, pronounsFontSize: 14, seedFontSize: 11,
   scorePositionMode: 'between', swapPlayers: false, cardsSeparated: false,
+  // Affichage du score (chiffres / points) : réglé dans l'onglet Score, donc
+  // remis à zéro et capturé dans les presets comme le reste.
+  scoreDisplay: 'numbers', dotsOrientation: 'row', placeholderFlags: false,
   scoreColor: '#F0EEF8', scoreVsColor: '#E8B830', scoreFontSize: 52, dotColor: '#E8B830',
   scoreAlign: 'top', scoreX: 0, scoreY: 0,
   scoreUsePlayerColor: false,
