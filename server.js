@@ -2244,11 +2244,16 @@ app.get('/api/startgg/event/:id/sets', async (req, res) => {
     const eventId = parseInt(req.params.id);
 
     // Requête 1 : sets actifs/en attente — données complètes, limite basse pour rester sous 1000 objets
-    const dataActive = await startggQuery(`
-      query EventSetsActive($eventId: ID!) {
+    // Paginé : un gros tournoi a bien plus de 40 sets en attente, et les tours
+    // suivants n'apparaissaient jamais dans la liste.
+    let dataActive = null; const activeNodes = [];
+    for (let page = 1, pages = 1; page <= pages && page <= 6; page++) {
+      const d = await startggQuery(`
+      query EventSetsActive($eventId: ID!, $page: Int!) {
         event(id: $eventId) {
           id name
-          sets(filters: { state: [1, 2, 6] }, perPage: 40, sortType: ROUND) {
+          sets(filters: { state: [1, 2, 6] }, perPage: 40, page: $page, sortType: ROUND) {
+            pageInfo { totalPages }
             nodes {
               id fullRoundText round state
               phaseGroup { displayIdentifier phase { name phaseOrder } }
@@ -2260,14 +2265,22 @@ app.get('/api/startgg/event/:id/sets', async (req, res) => {
           }
         }
       }
-    `, { eventId });
-    if (!dataActive.event) return res.status(404).json({ error: 'Évènement introuvable' });
+    `, { eventId, page });
+      if (!d.event) break;
+      if (!dataActive) dataActive = d;
+      activeNodes.push(...(d.event.sets?.nodes || []));
+      pages = d.event.sets?.pageInfo?.totalPages || 1;
+    }
+    if (!dataActive || !dataActive.event) return res.status(404).json({ error: 'Évènement introuvable' });
 
     // Requête 2 : sets terminés — données minimales pour la jauge de progression
-    const dataDone = await startggQuery(`
-      query EventSetsDone($eventId: ID!) {
+    const doneNodes = [];
+    for (let page = 1, pages = 1; page <= pages && page <= 6; page++) {
+      const d = await startggQuery(`
+      query EventSetsDone($eventId: ID!, $page: Int!) {
         event(id: $eventId) {
-          sets(filters: { state: [3] }, perPage: 100, sortType: ROUND) {
+          sets(filters: { state: [3] }, perPage: 100, page: $page, sortType: ROUND) {
+            pageInfo { totalPages }
             nodes {
               id fullRoundText round state
               phaseGroup { phase { name phaseOrder } }
@@ -2275,10 +2288,10 @@ app.get('/api/startgg/event/:id/sets', async (req, res) => {
           }
         }
       }
-    `, { eventId });
-
-    const activeNodes = dataActive.event.sets?.nodes || [];
-    const doneNodes   = dataDone?.event?.sets?.nodes || [];
+    `, { eventId, page });
+      doneNodes.push(...(d?.event?.sets?.nodes || []));
+      pages = d?.event?.sets?.pageInfo?.totalPages || 1;
+    }
     const allNodes    = [...activeNodes, ...doneNodes];
 
     res.json({ ...dataActive.event, sets: { nodes: allNodes } });
@@ -3234,12 +3247,18 @@ app.get('/api/startgg/event/:id/phases', async (req, res) => {
 // Sets d'un phaseGroup
 app.get('/api/startgg/phasegroup/:id/sets', async (req, res) => {
   try {
-    const data = await startggQuery(`
-      query PhaseGroupSets($pgId: ID!) {
+    // Pages de 40 : avec 128 sets par page, la requête dépassait la limite de
+    // complexité de start.gg (1000 objets) et tout bracket au-delà de 128 sets
+    // (64 joueurs en double élimination) arrivait tronqué.
+    let data = null; const pgNodes = [];
+    for (let page = 1, pages = 1; page <= pages && page <= 15; page++) {
+      const d = await startggQuery(`
+      query PhaseGroupSets($pgId: ID!, $page: Int!) {
         phaseGroup(id: $pgId) {
           id displayIdentifier
           phase { name bracketType }
-          sets(perPage: 128, page: 1, sortType: ROUND) {
+          sets(perPage: 40, page: $page, sortType: ROUND) {
+            pageInfo { totalPages }
             nodes {
               id round fullRoundText identifier state winnerId
               slots {
@@ -3250,10 +3269,15 @@ app.get('/api/startgg/phasegroup/:id/sets', async (req, res) => {
           }
         }
       }
-    `, { pgId: parseInt(req.params.id) });
-    if (!data.phaseGroup) return res.status(404).json({ error: 'Phase group introuvable' });
+    `, { pgId: parseInt(req.params.id), page });
+      if (!d.phaseGroup) break;
+      if (!data) data = d;
+      pgNodes.push(...(d.phaseGroup.sets?.nodes || []));
+      pages = d.phaseGroup.sets?.pageInfo?.totalPages || 1;
+    }
+    if (!data || !data.phaseGroup) return res.status(404).json({ error: 'Phase group introuvable' });
     const pg = data.phaseGroup;
-    const sets = (pg.sets?.nodes || []).map(s => {
+    const sets = pgNodes.map(s => {
       const [sl1, sl2] = s.slots || [];
       return {
         id:            s.id,

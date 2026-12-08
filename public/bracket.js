@@ -95,7 +95,8 @@
     // Position & scale
     root.style.left  = (state.posX || 0) + 'px';
     root.style.top   = (state.posY || 0) + 'px';
-    root.style.transform = `scale(${(state.scale || 100) / 100})`;
+    const userScale = (state.scale || 100) / 100;
+    root.style.transform = `scale(${userScale})`;
 
     // Titres
     document.getElementById('bracket-title').textContent = (state.phaseName || 'BRACKET').toUpperCase();
@@ -113,7 +114,36 @@
 
     // Grouper par round
     const winnersByRound = groupByRound(winnerSets, true);   // ascending
-    const losersByRound  = groupByRound(loserSets,  false);  // ascending magnitude
+    const losersByRound  = groupByRound(loserSets,  true);   // ascending magnitude
+
+    // ── Grands brackets : garder les derniers tours ──────────────
+    // À partir de ~32 joueurs le bracket complet dépasse l'écran (une carte
+    // sur deux hors champ). On retire les premiers tours tant que l'ensemble
+    // ne tient pas à une taille lisible, puis on réduit pour faire tenir le
+    // reste. Un tour de winners retiré = deux tours de losers retirés.
+    const availW = Math.max(200, 1920 - (state.posX || 0));
+    const availH = Math.max(200, 1080 - (state.posY || 0));
+    const fitOf = () => {
+      const w = computeLayout(winnersByRound), l = loserSets.length ? computeLayout(losersByRound) : null;
+      const sw = PAD_X * 2 + Math.max(w.totalW, l ? l.totalW : 0);
+      const sh = HEADER_H + PAD_TOP + LABEL_H + LABEL_MARGIN + w.totalH
+               + (l ? SECTION_GAP + SEP_H + LABEL_H + LABEL_MARGIN + l.totalH : 0) + PAD_TOP;
+      return Math.min(availW / (sw * userScale), availH / (sh * userScale));
+    };
+    let trimmed = false;
+    while (fitOf() < 0.75) {
+      let did = false;
+      if (winnersByRound.rounds.length > 4) { winnersByRound.rounds.shift(); did = true; }
+      for (let i = 0; i < 2; i++) {
+        if (losersByRound.rounds.length > 4) { losersByRound.rounds.shift(); did = true; }
+      }
+      if (!did) break;
+      trimmed = true;
+    }
+    if (trimmed) {
+      document.getElementById('bracket-subtitle').textContent = fmtBracketType(state.bracketType) + ' · DERNIERS TOURS';
+    }
+    root.style.transform = `scale(${userScale * Math.min(1, fitOf())})`;
 
     // Calculer les dimensions des sections
     const wLayout = computeLayout(winnersByRound);
