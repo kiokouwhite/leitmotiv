@@ -82,6 +82,8 @@ function syncFromState(s) {
   document.getElementById('p2-name').value     = s.player2.name;
   document.getElementById('p2-pronouns').value = s.player2.pronouns || '';
   document.getElementById('p2-seed').value     = s.player2.seeding  != null ? s.player2.seeding : '';
+  document.getElementById('p1-losers')?.classList.toggle('active', s.player1.losers === true);
+  document.getElementById('p2-losers')?.classList.toggle('active', s.player2.losers === true);
   // p1-color / p2-color retirés du panneau Principal (édition via Customisation → Scoreboard → Couleurs joueurs)
   const _p1ColEl = document.getElementById('p1-color');
   if (_p1ColEl) _p1ColEl.value = s.player1.color;
@@ -578,6 +580,7 @@ function buildStateFromForm() {
       flagOffsetX: parseInt(document.getElementById('p1-flag-x-num')?.value ?? 0),
       flagOffsetY: parseInt(document.getElementById('p1-flag-y-num')?.value ?? 0),
       seeding:    document.getElementById('p1-seed')?.value.trim() ? parseInt(document.getElementById('p1-seed').value) : null,
+      losers:     document.getElementById('p1-losers')?.classList.contains('active') === true,
       socials: [
         document.getElementById('p1-social-1')?.value.trim() || '',
         document.getElementById('p1-social-2')?.value.trim() || '',
@@ -595,6 +598,7 @@ function buildStateFromForm() {
       flagOffsetX: parseInt(document.getElementById('p2-flag-x-num')?.value ?? 0),
       flagOffsetY: parseInt(document.getElementById('p2-flag-y-num')?.value ?? 0),
       seeding:    document.getElementById('p2-seed')?.value.trim() ? parseInt(document.getElementById('p2-seed').value) : null,
+      losers:     document.getElementById('p2-losers')?.classList.contains('active') === true,
       socials: [
         document.getElementById('p2-social-1')?.value.trim() || '',
         document.getElementById('p2-social-2')?.value.trim() || '',
@@ -1172,6 +1176,14 @@ document.querySelectorAll('.event-bar-pos-btn').forEach(btn => {
   });
 });
 
+// ── « L » : joueur venant du losers bracket (grande finale) ──
+['p1-losers', 'p2-losers'].forEach(id => {
+  document.getElementById(id)?.addEventListener('click', (e) => {
+    e.currentTarget.classList.toggle('active');
+    emitState(buildStateFromForm());
+  });
+});
+
 document.getElementById('btn-swap').addEventListener('click', () => {
   // ── Swap les champs du formulaire ──
   const swapVal = (idA, idB, prop = 'value') => {
@@ -1191,6 +1203,14 @@ document.getElementById('btn-swap').addEventListener('click', () => {
   swapVal('p1-name',      'p2-name');
   swapVal('p1-pronouns',  'p2-pronouns');
   swapVal('p1-seed',      'p2-seed');
+  {
+    // Le « L » (losers bracket) suit le joueur lors de l'inversion.
+    const a = document.getElementById('p1-losers'), b = document.getElementById('p2-losers');
+    if (a && b) {
+      const ta = a.classList.contains('active'), tb = b.classList.contains('active');
+      a.classList.toggle('active', tb); b.classList.toggle('active', ta);
+    }
+  }
   swapVal('p1-color',     'p2-color');
   swapVal('p1-flag',      'p2-flag');
   swapVal('p1-flag-x-num','p2-flag-x-num');

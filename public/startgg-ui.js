@@ -751,6 +751,17 @@
     if (p2SeedInput) p2SeedInput.value = p2seed != null ? p2seed : '';
     if (p2PronounsInput) p2PronounsInput.value = p2pronouns || '';
 
+    // « L » automatique : en grande finale, start.gg place le joueur venu du
+    // winners dans le 1er slot et celui du losers dans le 2e. Après un reset,
+    // les deux ont une défaite. Hors grande finale, on retire le L.
+    // (Corrigeable à la main avec les boutons L de la régie.)
+    {
+      const r = String(round || '');
+      const isGF = /grand\s*final/i.test(r), isReset = isGF && /reset/i.test(r);
+      document.getElementById('p1-losers')?.classList.toggle('active', isReset);
+      document.getElementById('p2-losers')?.classList.toggle('active', isGF);
+    }
+
     if (typeof window.setMatchScore === 'function') {
       window.setMatchScore(p1score, p2score);
     }

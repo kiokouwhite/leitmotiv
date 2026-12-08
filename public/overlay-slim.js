@@ -14,6 +14,12 @@ function renderPlayerName(elId, player) {
   name.className = 'player-name-text';
   name.textContent = player.name;
   el.appendChild(name);
+  if (player.losers === true) {
+    const l = document.createElement('span');
+    l.className = 'player-losers';
+    l.textContent = 'L';
+    el.appendChild(l);
+  }
   if (player.pronouns) {
     const pro = document.createElement('span');
     pro.className = 'player-pronouns';

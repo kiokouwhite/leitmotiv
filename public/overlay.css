@@ -4562,3 +4562,19 @@ body.sb-logo-float .center-logo-area iframe {
    extrémités de la barre (P1 sur le bord gauche, P2 sur le bord droit). */
 body.sb-score-in-cards-outer .player-left > .score  { margin-left: 0;    margin-right: auto; }
 body.sb-score-in-cards-outer .player-right > .score { margin-left: auto; margin-right: 0;    }
+
+/* « L » : joueur venu du losers bracket (grande finale). */
+.player-losers {
+  display: inline-block;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.62em;
+  font-weight: 800;
+  line-height: 1;
+  padding: 0.22em 0.42em;
+  margin-left: 0.5em;
+  border: 1.5px solid currentColor;
+  border-radius: 0.3em;
+  letter-spacing: 0;
+  vertical-align: middle;
+  opacity: 0.9;
+}

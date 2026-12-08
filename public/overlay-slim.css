@@ -241,3 +241,17 @@ body {
   animation: slideDown 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
+
+/* « L » : joueur venu du losers bracket (grande finale). */
+.player-losers {
+  display: inline-block;
+  font-size: 0.62em;
+  font-weight: 800;
+  line-height: 1;
+  padding: 0.22em 0.42em;
+  margin-left: 0.5em;
+  border: 1.5px solid currentColor;
+  border-radius: 0.3em;
+  vertical-align: middle;
+  opacity: 0.9;
+}

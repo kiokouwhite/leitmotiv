@@ -197,6 +197,13 @@ function renderPlayerName(elId, player, ph, idx) {
   name.className = 'player-name-text';
   name.textContent = player.name;
   el.appendChild(name);
+  if (player.losers === true) {
+    // Joueur venu du losers bracket (grande finale).
+    const l = document.createElement('span');
+    l.className = 'player-losers';
+    l.textContent = 'L';
+    el.appendChild(l);
+  }
   if (pronVal) {
     const pro = document.createElement('span');
     pro.className = 'player-pronouns';

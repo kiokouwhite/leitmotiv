@@ -6418,3 +6418,20 @@ h1, .section-header h2, .custom-card h3,
    en poussant le reste à droite via une marge auto. */
 .subcard-header { justify-content: flex-start !important; }
 .subcard-header > .subcard-chevron + * { margin-right: auto; }
+
+/* Bouton « L » (joueur venant du losers bracket) à côté du seed. */
+.name-row .btn-losers {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border, #2a2a35);
+  background: transparent;
+  color: var(--text-muted, #8a8a99);
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+.name-row .btn-losers:hover { border-color: var(--gold, #d4a843); color: var(--gold, #d4a843); }
+.name-row .btn-losers.active { background: var(--gold, #d4a843); border-color: var(--gold, #d4a843); color: #14141a; }
