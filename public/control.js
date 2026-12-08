@@ -1591,7 +1591,7 @@ function renderVetoStages(s) {
     bg.className = 'stage-card-bg';
     if (stage.image) {
       // Guillemets doubles : certains fichiers ont une apostrophe (« Yggdrasil's Altar »).
-      bg.style.backgroundImage = `url("${String(stage.image).replace(/"/g, '%22')}")`;
+      setStageBg(bg, stage.image);
     } else {
       bg.style.background = stage.type === 'starter' ? '#1a3a2a' : '#1a2a3a';
     }
@@ -1889,7 +1889,32 @@ const STAGE_LIST = [
   { name: 'Hollow Bastion',            image: '/maps/SSBU-Hollow_Bastion.jpg' },
 ];
 
+// Vignette légère d'un stage (public/maps/thumbs/<nom>.jpg, ~30 ko au lieu de
+// 2-3 Mo). Les images hors /maps/ (import perso) n'en ont pas : null.
+function stageThumb(image) {
+  const src = String(image || '');
+  if (!src.startsWith('/maps/') || src.indexOf('/', 6) !== -1) return null;
+  const dot = src.lastIndexOf('.');
+  return dot > 6 ? '/maps/thumbs/' + src.slice(6, dot) + '.jpg' : null;
+}
+// Pose l'image de fond d'un élément en préférant la vignette, avec repli sur
+// l'image d'origine si la vignette n'existe pas.
+function setStageBg(el, image) {
+  const css = (u) => `url("${String(u).replace(/"/g, '%22')}")`;
+  const thumb = stageThumb(image);
+  if (!thumb) { el.style.backgroundImage = css(image); return; }
+  el.style.backgroundImage = css(thumb);
+  const probe = new Image();
+  probe.onerror = () => { el.style.backgroundImage = css(image); };
+  probe.src = thumb;
+}
+
+// Le sélecteur n'est construit qu'à sa première ouverture : sinon la régie
+// téléchargeait ~110 images de stages (150 Mo) à chaque chargement.
+let _stagePickerBuilt = false;
 function renderStagePicker() {
+  if (_stagePickerBuilt) return;
+  _stagePickerBuilt = true;
   const grid = document.getElementById('stage-picker-grid');
   grid.innerHTML = '';
   STAGE_LIST.forEach(stage => {
@@ -1897,7 +1922,11 @@ function renderStagePicker() {
     card.className = 'stage-pick-card';
     if (stage.image) {
       const img = document.createElement('img');
-      img.src = stage.image;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      const thumb = stageThumb(stage.image);
+      if (thumb) img.onerror = () => { img.onerror = null; img.src = stage.image; };
+      img.src = thumb || stage.image;
       img.alt = stage.name;
       card.appendChild(img);
     } else {
@@ -1920,9 +1949,8 @@ function renderStagePicker() {
     grid.appendChild(card);
   });
 }
-renderStagePicker();
-
 document.getElementById('btn-open-stage-picker').addEventListener('click', () => {
+  renderStagePicker();
   document.getElementById('stage-modal').style.display = 'flex';
 });
 document.getElementById('stage-modal-close').addEventListener('click', () => {

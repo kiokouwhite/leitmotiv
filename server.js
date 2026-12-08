@@ -3,6 +3,13 @@ const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
 const fs = require('fs');
+
+// ── Garde-fous : une erreur imprévue ne doit jamais couper le stream ──
+// Sans ces handlers, une exception dans un timer ou une promesse rejetée
+// (start.gg / Twitch injoignables, réponse inattendue…) arrête Node, donc
+// tous les overlays. On journalise et on continue.
+process.on('uncaughtException', (e) => { console.error('[uncaughtException]', (e && e.stack) || e); });
+process.on('unhandledRejection', (e) => { console.error('[unhandledRejection]', (e && e.stack) || e); });
 const net = require('net');
 const os = require('os');
 const remoteAccess = require('./remote-access'); // S3 : tunnel ngrok intégré (module additif isolé)
@@ -59,6 +66,48 @@ app.get('/favicon.ico', (req, res) => {
   res.set('Content-Type', 'image/svg+xml');
   res.set('Cache-Control', 'public, max-age=86400');
   res.send(_FAVICON_SVG);
+});
+
+// ── Compression des fichiers texte (sans dépendance) ───────────
+// La régie pèse ~1,5 Mo de HTML/JS/CSS : en gzip ~300 ko, ce qui change tout
+// quand on l'ouvre à distance (ngrok, téléphone). Le résultat est mis en cache
+// en mémoire et invalidé dès que le fichier change (mtime + taille).
+const _gzCache = new Map();
+const _GZ_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
+app.use((req, res, next) => {
+  if (req.method !== 'GET' || !String(req.headers['accept-encoding'] || '').includes('gzip')) return next();
+  let rel;
+  try { rel = decodeURIComponent(req.path); } catch { return next(); }
+  if (rel === '/control') rel = '/control.html';   // page de loin la plus lourde
+  const ext = path.extname(rel).toLowerCase();
+  if (!_GZ_TYPES[ext]) return next();
+  const root = path.join(__dirname, 'public');
+  const file = path.join(root, rel);
+  if (!file.startsWith(root + path.sep)) return next();
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile() || st.size < 1024) return next();
+    const tag = `W/"gz-${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('ETag', tag);
+    res.setHeader('Cache-Control', ['.html', '.js', '.css'].includes(ext) ? 'no-cache, must-revalidate' : 'public, max-age=0');
+    if (req.headers['if-none-match'] === tag) return res.status(304).end();
+    const send = (buf) => {
+      res.setHeader('Content-Type', _GZ_TYPES[ext]);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', buf.length);
+      res.end(buf);
+    };
+    const hit = _gzCache.get(file);
+    if (hit && hit.tag === tag) return send(hit.buf);
+    fs.readFile(file, (e1, raw) => {
+      if (e1) return next();
+      require('zlib').gzip(raw, { level: 6 }, (e2, buf) => {
+        if (e2) return next();
+        _gzCache.set(file, { tag, buf });
+        send(buf);
+      });
+    });
+  });
 });
 
 app.use('/full', express.static(path.join(__dirname, 'public', 'full'), { maxAge: '7d' }));
@@ -411,6 +460,60 @@ function makeVetoState(gameNumber = 1, playedStageIds = [], visible = true) {
 }
 
 let vetoState = makeVetoState();
+
+// ── Sauvegarde de l'état en direct ─────────────────────────────
+// Match en cours, habillage du scoreboard, ruleset, veto et casters sont
+// écrits dans data/live-state.json à chaque changement, et relus au démarrage :
+// si le serveur (ou le PC) redémarre en plein tournoi, tout revient tel quel
+// au lieu de repartir sur « PLAYER 1 / PLAYER 2 » et le thème par défaut.
+const LIVE_STATE_FILE = path.join(__dirname, 'data', 'live-state.json');
+(function restoreLiveState() {
+  let saved;
+  try { saved = JSON.parse(fs.readFileSync(LIVE_STATE_FILE, 'utf8')); } catch { return; }
+  if (!_isObj(saved)) return;
+  try {
+    if (_isObj(saved.match)) {
+      const d = matchState;
+      matchState = mergeMatchState(saved.match);
+      // Les joueurs gardent les champs par défaut absents de la sauvegarde.
+      matchState.player1 = { ...d.player1, ...matchState.player1 };
+      matchState.player2 = { ...d.player2, ...matchState.player2 };
+    }
+    if (_isObj(saved.ruleset)) rulesetState = mergeRulesetState(saved.ruleset);
+    if (_isObj(saved.casters)) castersState = mergeCastersState(saved.casters);
+    if (_isObj(saved.veto)) vetoState = mergeVetoState(saved.veto);
+    console.log('[live-state] état restauré');
+  } catch (e) {
+    console.error('[live-state] restauration ignorée :', e.message);
+  }
+})();
+let _liveSaveTimer = null;
+function saveLiveStateNow() {
+  clearTimeout(_liveSaveTimer); _liveSaveTimer = null;
+  try {
+    fs.mkdirSync(path.dirname(LIVE_STATE_FILE), { recursive: true });
+    const tmp = LIVE_STATE_FILE + '.part';
+    fs.writeFileSync(tmp, JSON.stringify({ savedAt: Date.now(), match: matchState, ruleset: rulesetState, casters: castersState, veto: vetoState }));
+    fs.renameSync(tmp, LIVE_STATE_FILE);   // écriture atomique : jamais de fichier à moitié écrit
+  } catch (e) {
+    console.error('[live-state] sauvegarde impossible :', e.message);
+  }
+}
+function scheduleLiveSave() {
+  if (!_liveSaveTimer) _liveSaveTimer = setTimeout(saveLiveStateNow, 400);
+}
+// Tout changement d'état est diffusé par io.emit : c'est le point de passage unique.
+{
+  const _LIVE_EVENTS = new Set(['stateUpdate', 'rulesetUpdate', 'castersUpdate', 'vetoUpdate']);
+  const _ioEmit = io.emit.bind(io);
+  io.emit = (event, ...args) => {
+    if (_LIVE_EVENTS.has(event)) scheduleLiveSave();
+    return _ioEmit(event, ...args);
+  };
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
+  process.on(sig, () => { if (_liveSaveTimer) saveLiveStateNow(); });
+}
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 
@@ -2044,11 +2147,20 @@ function saveConfig(cfg) {
 async function startggQuery(query, variables = {}) {
   const apiKey = getConfig().startggApiKey;
   if (!apiKey) throw new Error('Clé API start.gg non configurée');
-  const res = await fetch('https://api.start.gg/gql/alpha', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-    body: JSON.stringify({ query, variables }),
-  });
+  // Délai maximum : sans lui, une connexion qui pend (wifi de salle) laisse la
+  // régie attendre indéfiniment au lieu d'afficher une erreur claire.
+  let res;
+  try {
+    res = await fetch('https://api.start.gg/gql/alpha', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('start.gg ne répond pas (délai dépassé)');
+    throw new Error('start.gg injoignable (vérifie la connexion internet)');
+  }
   // Limite de requêtes start.gg (80/min) — marqueur reconnaissable côté client
   if (res.status === 429) {
     const ra = parseInt(res.headers.get('retry-after'), 10);
